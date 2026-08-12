@@ -1,6 +1,6 @@
 # IndexTTS 2.5 API
 
-IndexTTS 2.5 的轻量本地 FastAPI 包装层，供 AstrBot 插件或其他本地客户端调用。服务采用单模型、单线程严格串行推理，直接返回 WAV，不负责安装 IndexTTS、下载模型或修复 CUDA/PyTorch 环境。
+IndexTTS 2.5 的轻量本地 FastAPI 包装层，供 AstrBot 插件或其他客户端调用。服务采用单模型、单线程严格串行推理，直接返回 WAV，不负责安装 IndexTTS、下载模型或修复 CUDA/PyTorch 环境。
 
 ## 前置条件
 
@@ -8,18 +8,19 @@ IndexTTS 2.5 的轻量本地 FastAPI 包装层，供 AstrBot 插件或其他本�
 - 模型和参考音频已经放在 IndexTTS 主项目中。
 - 已安装 `uv`。
 
-本仓库不是独立的 IndexTTS 运行环境。使用前必须把下列文件复制到已经配置完成、能够正常启动 WebUI 并完成合成的 IndexTTS 2.5 项目根目录：
+本仓库不是独立的 IndexTTS 运行环境。使用前必须把下列文件复制到已经配置完成、能够正常启动 WebUI 并完成语音合成的 IndexTTS 2.5 项目根目录：
 
 ```text
 index-tts/
 ├── api_server.py       # 从本仓库复制
 ├── run_api.ps1         # Windows，可选
 ├── run_api.sh          # Linux，可选
-├── indextts/
-├── checkpoints/
-├── prompts/
-├── pyproject.toml
-└── uv.lock
+└── prompts/            # 示例参考音频，可选
+    ├── README.md       # 示例音频的权利说明
+    ├── voices/
+    │   └── subaru.wav
+    └── emotions/
+        └── subaru_happy.wav
 ```
 
 不要在本仓库中另建一套模型环境。API 必须与已验证可用的 IndexTTS WebUI 共用同一个项目目录和 `uv` 环境。
@@ -111,8 +112,8 @@ $env:INDEXTTS_API_KEY = "replace-with-a-strong-secret"
 ```json
 {
   "text": "今天真是太开心了！",
-  "speaker_audio": "voices/character_neutral.wav",
-  "emotion_audio": "emotions/happy.wav",
+  "speaker_audio": "voices/subaru.wav",
+  "emotion_audio": "emotions/subaru_happy.wav",
   "emotion_weight": 0.8,
   "language": "ZH",
   "duration_factor": 1.0
@@ -153,3 +154,11 @@ uv run --extra api python -m pytest tests/test_api_server.py -q
 - 不支持文件上传、流式返回、模型切换、QwenEmotion 或分布式推理。
 - 客户端取消请求后，已经开始的线程推理仍会继续，并在真正结束前占用执行槽。
 - API 不会自动降级设备配置，也不会安装或下载模型依赖。
+
+## 许可证与第三方内容
+
+本仓库自行编写的 API 包装层、启动脚本、测试和文档采用 [MIT License](LICENSE)，Copyright (c) 2026 gomico。
+
+MIT 许可证不覆盖 IndexTTS 源码、模型权重、检查点、模型输出或衍生作品。使用 IndexTTS 时还必须单独遵守其 [bilibili Model Use License Agreement](https://github.com/index-tts/index-tts/blob/main/LICENSE)。详细边界见 [NOTICE.md](NOTICE.md)。
+
+`prompts/` 中的 WAV 是可选示例资产，不包含在 MIT 授权范围内，也不随本仓库授予额外的再分发许可。使用或公开分发前请确认自己拥有相应权利；也可替换为自己录制或已获授权的音频。详见 [prompts/README.md](prompts/README.md)。
