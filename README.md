@@ -105,7 +105,7 @@ $env:INDEXTTS_API_KEY = "replace-with-a-strong-secret"
 
 ### `GET /health`
 
-返回模型就绪状态、设备、精度、忙碌状态和排队深度。
+返回模型就绪状态、设备、精度、忙碌状态和排队深度；`api_version` 为 `1.1.0`。
 
 ### `POST /v1/tts`
 
@@ -120,7 +120,26 @@ $env:INDEXTTS_API_KEY = "replace-with-a-strong-secret"
 }
 ```
 
-`speaker_audio` 和 `emotion_audio` 必须是相对于 `--reference-dir` 的 WAV 路径。成功响应为 `audio/wav`。配置密钥时可使用：
+`speaker_audio` 必须是相对于 `--reference-dir` 的 WAV 路径；提供 `emotion_audio` 时，它也必须是该目录下的 WAV 路径。省略 `emotion_audio` 时，IndexTTS 使用音色参考音频作为默认情感参考。成功响应为 `audio/wav`。
+
+也可以使用 IndexTTS WebUI 兼容的 8 维情感向量控制：
+
+```json
+{
+  "text": "今天真是太开心了！",
+  "speaker_audio": "voices/subaru.wav",
+  "emotion_vector": [0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "emotion_weight": 1.0,
+  "language": "ZH",
+  "duration_factor": 1.0
+}
+```
+
+向量顺序为：喜、怒、哀、惧、厌恶、低落、惊喜、平静；必须恰好包含 8 个有限数字，且每个值在 `0.0–1.0`。API 会先乘以 `[0.9375, 0.875, 1.0, 1.0, 0.9375, 0.9375, 0.6875, 0.5625]`，再将总和限制为 `0.8`，之后传给 IndexTTS；`emotion_weight` 仍控制情感强度。向量与 `emotion_audio` 同时出现时，向量优先，情感音频路径不会被解析。
+
+当前不加载 QwenEmotion，不支持基于情感文本的控制、随机采样开关或其他任意 IndexTTS 推理参数。
+
+配置密钥时可使用：
 
 ```http
 Authorization: Bearer <key>
@@ -140,10 +159,11 @@ Authorization: Bearer <key>
 
 ## 无模型测试
 
-可选的 `tests/test_api_server.py` 也可以复制到 IndexTTS 项目的 `tests/` 中，然后在 IndexTTS 根目录运行：
+将 `tests/test_api_server.py` 复制到 IndexTTS 项目的 `tests/` 中，然后在 IndexTTS 根目录安装测试 extra 并运行。`test` extra 提供 pytest；API 运行本身只需要 `api` extra。
 
-```powershell
-uv run --extra api python -m pytest tests/test_api_server.py -q
+```sh
+uv sync --extra api --extra test
+uv run --extra api --extra test python -m pytest tests/test_api_server.py -q
 ```
 
 测试使用假模型，不会加载权重或占用 GPU。真实冒烟测试应在已经能运行 IndexTTS WebUI 的环境中执行。
@@ -151,7 +171,7 @@ uv run --extra api python -m pytest tests/test_api_server.py -q
 ## 设计限制
 
 - 单进程、单模型实例、严格串行推理。
-- 不支持文件上传、流式返回、模型切换、QwenEmotion 或分布式推理。
+- 不支持文件上传、流式返回、模型切换、基于情感文本的控制或分布式推理；API 不加载 QwenEmotion。
 - 客户端取消请求后，已经开始的线程推理仍会继续，并在真正结束前占用执行槽。
 - API 不会自动降级设备配置，也不会安装或下载模型依赖。
 

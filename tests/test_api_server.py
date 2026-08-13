@@ -63,6 +63,7 @@ def test_wav_defaults_and_field_mapping(references):
     with client_for(references, model) as client:
         response = client.post("/v1/tts", json=request_data())
         health = client.get("/health")
+        openapi = client.get("/openapi.json")
     assert response.status_code == 200
     assert response.headers["content-type"] == "audio/wav"
     assert response.content == b"RIFFfake-wav"
@@ -73,7 +74,29 @@ def test_wav_defaults_and_field_mapping(references):
     assert call["emo_alpha"] == 1.0
     assert call["lang"] == "ZH"
     assert call["duration_factor"] == 1.0
+    assert health.json()["api_version"] == "1.1.0"
+    assert openapi.json()["info"]["version"] == "1.1.0"
     assert health.json()["status"] == "ready"
+
+
+def test_emotion_vector_mapping_and_audio_priority(references):
+    model = FakeModel()
+    with client_for(references, model) as client:
+        response = client.post(
+            "/v1/tts",
+            json=request_data(
+                emotion_vector=[1.0] * 8,
+                emotion_audio="emotions/missing.wav",
+                emotion_weight=0.8,
+            ),
+        )
+    assert response.status_code == 200
+    call = model.calls[0]
+    total = sum((0.9375, 0.875, 1.0, 1.0, 0.9375, 0.9375, 0.6875, 0.5625))
+    assert call["emo_vector"] == pytest.approx([value * 0.8 / total for value in (0.9375, 0.875, 1.0, 1.0, 0.9375, 0.9375, 0.6875, 0.5625)])
+    assert call["emo_audio_prompt"] is None
+    assert call["emo_alpha"] == 0.8
+    assert call["use_random"] is False
 
 
 @pytest.mark.parametrize(
@@ -84,6 +107,11 @@ def test_wav_defaults_and_field_mapping(references):
         ({"language": "zh"}, 422),
         ({"emotion_weight": 1.1}, 422),
         ({"duration_factor": 0.4}, 422),
+        ({"emotion_vector": [0.0] * 7}, 422),
+        ({"emotion_vector": [-0.1] + [0.0] * 7}, 422),
+        ({"emotion_vector": [1.1] + [0.0] * 7}, 422),
+        ({"emotion_vector": ["0.1"] + [0.0] * 7}, 422),
+        ({"emotion_vector": [float("nan")] + [0.0] * 7}, 422),
         ({"speaker_audio": "../speaker.wav"}, 400),
         ({"speaker_audio": "C:\\\\private.wav"}, 400),
         ({"speaker_audio": "voices/missing.wav"}, 404),
@@ -97,6 +125,14 @@ def test_validation_and_errors_do_not_leak_paths(references, payload, status):
     body = response.json()
     assert body["error"]["request_id"]
     assert str(references.resolve()) not in response.text
+
+
+def test_zero_emotion_vector_is_valid(references):
+    model = FakeModel()
+    with client_for(references, model) as client:
+        response = client.post("/v1/tts", json=request_data(emotion_vector=[0.0] * 8))
+    assert response.status_code == 200
+    assert model.calls[0]["emo_vector"] == [0.0] * 8
 
 
 def test_reference_symlink_escape_is_rejected(references, tmp_path):

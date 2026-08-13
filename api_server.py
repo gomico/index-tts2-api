@@ -11,6 +11,7 @@ import asyncio
 import hmac
 import ipaddress
 import logging
+import math
 import os
 import tempfile
 import time
@@ -30,6 +31,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 LOG = logging.getLogger("indextts.api")
 LANGUAGES = ("ZH", "EN", "JA", "AR", "ES")
+EMOTION_VECTOR_BIAS = (0.9375, 0.875, 1.0, 1.0, 0.9375, 0.9375, 0.6875, 0.5625)
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class TTSRequest(BaseModel):
     text: str
     speaker_audio: str
     emotion_audio: str | None = None
+    emotion_vector: list[float] | None = None
     emotion_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     language: Literal["ZH", "EN", "JA", "AR", "ES"] = "ZH"
     duration_factor: float = Field(default=1.0, ge=0.5, le=2.0)
@@ -74,6 +77,26 @@ class TTSRequest(BaseModel):
         if not value:
             raise ValueError("text must not be empty")
         return value
+
+    @field_validator("emotion_vector", mode="before")
+    @classmethod
+    def valid_emotion_vector(cls, value: Any) -> list[float] | None:
+        if value is None:
+            return None
+        if not isinstance(value, list) or len(value) != 8:
+            raise ValueError("emotion_vector must contain exactly 8 numbers")
+        normalized = []
+        for item in value:
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                raise ValueError("emotion_vector values must be finite numbers from 0 to 1")
+            try:
+                number = float(item)
+            except (OverflowError, ValueError):
+                raise ValueError("emotion_vector values must be finite numbers from 0 to 1") from None
+            if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+                raise ValueError("emotion_vector values must be finite numbers from 0 to 1")
+            normalized.append(number)
+        return normalized
 
 
 class ApiError(Exception):
@@ -142,23 +165,41 @@ def _default_model_factory(settings: Settings) -> Any:
     )
 
 
+def _normalize_emotion_vector(values: list[float]) -> list[float]:
+    normalized = [value * bias for value, bias in zip(values, EMOTION_VECTOR_BIAS)]
+    total = sum(normalized)
+    if total > 0.8:
+        scale = 0.8 / total
+        normalized = [value * scale for value in normalized]
+    return normalized
+
+
 def _infer_to_wav(model: Any, payload: TTSRequest, speaker: Path, emotion: Path | None, settings: Settings) -> bytes:
     """Blocking worker: create, consume, and remove one Windows-safe output file."""
     fd, output_name = tempfile.mkstemp(prefix="indextts-api-", suffix=".wav")
     os.close(fd)  # IndexTTS needs to reopen this path on Windows.
     output_path = Path(output_name)
     try:
+        vector_args = (
+            {
+                "emo_audio_prompt": None,
+                "emo_vector": _normalize_emotion_vector(payload.emotion_vector),
+                "use_random": False,
+            }
+            if payload.emotion_vector is not None
+            else {"emo_audio_prompt": str(emotion) if emotion is not None else None}
+        )
         model.infer(
             spk_audio_prompt=str(speaker),
             text=payload.text,
             output_path=str(output_path),
             lang=payload.language,
-            emo_audio_prompt=str(emotion) if emotion is not None else None,
             emo_alpha=payload.emotion_weight,
             interval_silence=settings.interval_silence_ms,
             max_text_tokens_per_segment=settings.max_text_tokens_per_segment,
             duration_factor=payload.duration_factor,
             verbose=settings.verbose,
+            **vector_args,
         )
         data = output_path.read_bytes()
         if not data:
@@ -205,7 +246,7 @@ def create_app(settings: Settings, model_factory: Callable[[Settings], Any] | No
             app.state.ready = False
             app.state.model = None
 
-    app = FastAPI(title="IndexTTS API", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="IndexTTS API", version="1.1.0", lifespan=lifespan)
     app.state.settings = settings
 
     @app.middleware("http")
@@ -243,7 +284,7 @@ def create_app(settings: Settings, model_factory: Callable[[Settings], Any] | No
         return {
             "status": "ready" if app.state.ready and app.state.accepting else "unavailable",
             "engine": "IndexTTS-2.5",
-            "api_version": "1.0.0",
+            "api_version": "1.1.0",
             "device": getattr(app.state.model, "device", settings.device or "auto"),
             "precision": "bf16" if settings.bf16 else "fp32",
             "busy": app.state.inflight > 0,
@@ -258,7 +299,11 @@ def create_app(settings: Settings, model_factory: Callable[[Settings], Any] | No
         if len(payload.text) > settings.max_text_length:
             raise ApiError(400, "text_too_long", "Text exceeds the configured maximum length.")
         speaker = _resolve_reference(settings.reference_dir, payload.speaker_audio)
-        emotion = _resolve_reference(settings.reference_dir, payload.emotion_audio) if payload.emotion_audio else None
+        emotion = (
+            _resolve_reference(settings.reference_dir, payload.emotion_audio)
+            if payload.emotion_vector is None and payload.emotion_audio
+            else None
+        )
 
         try:
             if settings.queue_wait_timeout == 0:

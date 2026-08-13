@@ -10,11 +10,12 @@ Repository code is MIT-licensed. IndexTTS and example audio have separate terms 
 
 ## Build, Test, and Development Commands
 
-Run commands from the target IndexTTS project after copying the API files:
+Run commands from the target IndexTTS project after copying the API files and `tests/test_api_server.py`:
 
 - `uv sync --extra api` installs FastAPI and Uvicorn in the existing environment.
-- `uv run --extra api python -m pytest tests/test_api_server.py -q` runs model-free tests.
-- `uv run --extra api python -m py_compile api_server.py` checks syntax.
+- `uv sync --extra api --extra test` also installs the test dependency (`pytest`).
+- `uv run --extra api --extra test python -m pytest tests/test_api_server.py -q` runs model-free tests.
+- `uv run --extra api --extra test python -m py_compile api_server.py tests/test_api_server.py` checks syntax.
 - `.\run_api.ps1 --reference-dir prompts` starts on Windows.
 - `./run_api.sh --reference-dir prompts` starts on POSIX systems.
 
