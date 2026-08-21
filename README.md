@@ -15,6 +15,11 @@ index-tts/
 ├── api_server.py       # 从本仓库复制
 ├── run_api.ps1         # Windows，可选
 ├── run_api.sh          # Linux，可选
+├── run_api.bat         # Windows(双击)，可选
+├── run.bat             # Windows(双击)，可选
+├── install.ps1         # Windows 一键安装，可选
+├── install.sh          # Linux 一键安装，可选
+├── install.bat         # Windows 一键安装(双击)，可选
 └── prompts/            # 示例参考音频，可选
     ├── README.md       # 示例音频的权利说明
     ├── voices/
@@ -51,11 +56,21 @@ uv add --optional api "fastapi>=0.116,<1" "uvicorn>=0.35,<1"
 uv sync --extra api
 ```
 
+### 一键安装脚本
+
+同样在 IndexTTS 项目根目录（已复制本仓库的 `install.*` 之后）运行，脚本会自动检查/安装 `uv`、写入 API 可选依赖、执行 `uv lock` 与 `uv sync --extra api`，然后提示用启动脚本开始：
+
+- Windows 双击：`install.bat`
+- Windows PowerShell：`.\install.ps1`
+- Linux / POSIX shell：`./install.sh`
+
+`install.ps1` / `install.sh` 会先检查 `pyproject.toml` 是否存在（确保在配置好的 IndexTTS 项目中运行），并拒绝在存在 `uv.toml` 时继续——本地索引配置可能覆盖官方 PyPI 镜像（astral-sh/uv#15741）。若 `uv` 缺失，脚本会从 astral.sh 自动安装。
+
 完成上述配置和安装后，即可在 IndexTTS 项目根目录使用下面的启动脚本。
 
 ## 启动
 
-Windows PowerShell：
+Windows 双击（`run_api.bat` / `run.bat`）或 PowerShell：
 
 ```powershell
 .\run_api.ps1 --model-dir checkpoints --reference-dir prompts
